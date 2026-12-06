@@ -3,6 +3,7 @@
 from typing import Any
 
 from fastapi import FastAPI, Request, status
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -79,7 +80,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             }
         }
         if exc.details:
-            body["error"]["details"] = exc.details
+            body["error"]["details"] = jsonable_encoder(exc.details)
         headers = (
             {"WWW-Authenticate": "Bearer"}
             if exc.status_code == status.HTTP_401_UNAUTHORIZED
@@ -93,11 +94,13 @@ def register_exception_handlers(app: FastAPI) -> None:
     ) -> JSONResponse:
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            content={
-                "error": {
-                    "code": "REQUEST_VALIDATION_ERROR",
-                    "message": "Invalid request parameters or payload",
-                    "details": {"errors": exc.errors()},
+            content=jsonable_encoder(
+                {
+                    "error": {
+                        "code": "REQUEST_VALIDATION_ERROR",
+                        "message": "Invalid request parameters or payload",
+                        "details": {"errors": exc.errors()},
+                    }
                 }
-            },
+            ),
         )

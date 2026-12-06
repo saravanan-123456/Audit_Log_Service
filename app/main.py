@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.v1 import auth_routes, health_routes
+from app.api.v1 import audit_routes, auth_routes, health_routes
 from app.core.config import Settings, get_settings
 from app.core.database import DatabaseManager
 from app.core.exceptions import register_exception_handlers
@@ -136,6 +136,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(health_routes.router, prefix="/api/v1")
     app.include_router(auth_routes.router, prefix="/api/v1")
+    app.include_router(audit_routes.router, prefix="/api/v1")
 
     return app
 

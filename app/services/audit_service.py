@@ -39,6 +39,9 @@ class AuditService:
             data.payload, data.sensitive_fields, self._settings.sensitive_field_names
         )
 
+        created_holder: list[AuditEvent] = []
+        created_sf: list[AuditSensitiveField] = []
+
         def _build_record(next_sequence: int, previous_hash: str) -> PreparedAuditAppend:
             recorded_at = datetime.now(UTC)
             public_payload: dict[str, Any] = {}
@@ -111,9 +114,12 @@ class AuditService:
                 is_redacted=False,
                 created_at=recorded_at,
             )
+            created_sf.clear()
+            created_sf.extend(sensitive_rows)
             return PreparedAuditAppend(event=event, sensitive_fields=sensitive_rows)
 
         created = await self._repository.append_with_chain_lock(_build_record)
+        created_holder.append(created)
         logger.info(
             "Audit event appended",
             extra={
@@ -123,11 +129,10 @@ class AuditService:
                 "actor_id": created.actor_id,
             },
         )
-        sf_map = await self._repository.get_sensitive_fields_for_events([created.event_id])
         return _hydrate_response(
             created,
             is_archived=False,
-            sensitive_rows=sf_map.get(created.event_id, []),
+            sensitive_rows=created_sf,
             encryption_key=self._settings.field_encryption_key,
         )
 

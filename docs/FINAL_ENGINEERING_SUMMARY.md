@@ -49,15 +49,15 @@ All meaningful AI-assisted steps, modifications, rejected options, and validatio
 ## 5. Observed Validation & Security Results
 - `ruff check app tests scripts alembic`: **0 issues**
 - `mypy app scripts` (`strict = true`): **0 issues across 46 files**
-- `bandit -r app`: **0 issues across 3,271 lines**
+- `bandit -r app`: **0 issues across 3,275 lines**
 - `pip-audit`: **No known vulnerabilities found**
-- `pytest --cov=app --cov-report=term-missing tests/`: **17 passed, 1 skipped** (`test_postgres_concurrent_appends_preserve_chain_integrity` skipped locally pending Docker daemon), **89% statement coverage**
+- `pytest --cov=app --cov-report=term-missing tests/`: **18 passed** (including real PostgreSQL 16 Testcontainers `SELECT FOR UPDATE` concurrency test), **89% statement coverage**
 - Frontend `vitest run`: **5 passed (5)**; `tsc -b && vite build`: **0 errors**
+- Live `docker compose up -d --build`: PostgreSQL 16, FastAPI backend (`:8000`), and React/Nginx frontend (`:3000`) verified healthy end-to-end.
 
 ---
 
 ## 6. Known Limitations & Next Steps Before Production
 1. **External WORM Checkpoint Sink:** Local signed checkpoints reside in PostgreSQL; production needs external WORM storage (e.g., S3 Object Lock) to defeat a privileged DB superuser who also compromises signing keys.
 2. **KMS/HSM & Enterprise SSO:** Replace `.env` keys and local `service_users` bcrypt credentials with KMS/HSM and OIDC/JWKS.
-3. **Live Docker & Postgres Verification:** Run `docker compose up --build` and `pytest tests/integration/test_postgres_concurrency.py` in an environment with Docker Engine active (or push to GitHub Actions CI).
-4. **Candidate Attestation:** Fill in `Full name`, `Email`, and `Submission date` in [ATTESTATION.md](file:///c:/Vimal/Naruto%20Shippuden/movies/audit-log-service/ATTESTATION.md).
+3. **Candidate Attestation:** Fill in `Full name`, `Email`, and `Submission date` in [ATTESTATION.md](file:///c:/Vimal/Naruto%20Shippuden/movies/audit-log-service/ATTESTATION.md).

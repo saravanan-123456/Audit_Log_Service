@@ -32,7 +32,7 @@ class AuditServiceError(Exception):
 
 
 class ValidationFailureError(AuditServiceError):
-    status_code = status.HTTP_422_UNPROCESSABLE_ENTITY
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     error_code = "VALIDATION_ERROR"
 
 
@@ -57,7 +57,7 @@ class ConflictError(AuditServiceError):
 
 
 class PayloadTooLargeError(AuditServiceError):
-    status_code = status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
+    status_code = status.HTTP_413_CONTENT_TOO_LARGE
     error_code = "PAYLOAD_TOO_LARGE"
 
 
@@ -93,7 +93,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         _request: Request, exc: RequestValidationError
     ) -> JSONResponse:
         return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             content=jsonable_encoder(
                 {
                     "error": {

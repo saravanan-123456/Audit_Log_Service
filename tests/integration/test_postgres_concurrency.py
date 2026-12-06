@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import sys
 from datetime import UTC, datetime
 
 import pytest
@@ -14,6 +15,13 @@ from app.core.security import Role, create_access_token
 from app.main import create_app
 from app.models.chain_head import ChainHead
 from tests.conftest import build_test_settings
+
+
+@pytest.fixture(scope="module")
+def event_loop_policy() -> asyncio.AbstractEventLoopPolicy:
+    if sys.platform == "win32":
+        return asyncio.WindowsSelectorEventLoopPolicy()
+    return asyncio.DefaultEventLoopPolicy()
 
 
 def _get_postgres_url() -> str | None:

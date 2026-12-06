@@ -68,7 +68,6 @@ async def main() -> None:
                     )
             await session.commit()
 
-            service = AuditService(AuditRepository(session), settings)
             sample_events = [
                 AuditEventCreate(
                     event_type="USER_LOGIN",
@@ -101,7 +100,9 @@ async def main() -> None:
                 ),
             ]
             for ev in sample_events:
-                await service.create_event(ev)
+                async with db_manager.session_factory() as ev_session:
+                    ev_service = AuditService(AuditRepository(ev_session), settings)
+                    await ev_service.create_event(ev)
 
         print("Seeded development users and 3 sample audit events.")
     finally:

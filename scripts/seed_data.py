@@ -68,7 +68,7 @@ async def main() -> None:
                     )
             await session.commit()
 
-            service = AuditService(AuditRepository(session))
+            service = AuditService(AuditRepository(session), settings)
             sample_events = [
                 AuditEventCreate(
                     event_type="USER_LOGIN",

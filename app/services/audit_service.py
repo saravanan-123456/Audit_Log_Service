@@ -1,11 +1,16 @@
 """Application service for appending and querying immutable audit events."""
 
+import json
+import os
 from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
-from app.core.exceptions import NotFoundError
+from app.core.config import Settings
+from app.core.exceptions import NotFoundError, ValidationFailureError
 from app.core.logging import get_logger
-from app.models.audit_event import AuditEvent, AuditEventArchive
+from app.core.security import decrypt_aes_gcm, encrypt_aes_gcm
+from app.models.audit_event import AuditEvent, AuditEventArchive, AuditSensitiveField
 from app.repositories.audit_repository import AuditRepository, PreparedAuditAppend
 from app.schemas.audit_schema import (
     AuditEventCreate,
@@ -14,25 +19,66 @@ from app.schemas.audit_schema import (
     AuditEventResponse,
 )
 from app.services.hash_chain_service import HashChainService
+from app.utils.canonicalization import canonicalize_bytes
 from app.utils.pagination import CursorPageParams, PaginationMeta
 
 logger = get_logger(__name__)
 
 
 class AuditService:
-    """Orchestrates audit event ingestion, canonical hashing, and filtered queries."""
+    """Orchestrates audit event ingestion, sensitive-field commitments, and queries."""
 
-    def __init__(self, repository: AuditRepository) -> None:
+    def __init__(self, repository: AuditRepository, settings: Settings) -> None:
         self._repository = repository
+        self._settings = settings
 
     async def create_event(self, data: AuditEventCreate) -> AuditEventResponse:
         """Append a new immutable audit event under chain_head lock."""
         event_id = str(uuid4())
+        sensitive_keys = _resolve_sensitive_keys(
+            data.payload, data.sensitive_fields, self._settings.sensitive_field_names
+        )
 
         def _build_record(next_sequence: int, previous_hash: str) -> PreparedAuditAppend:
             recorded_at = datetime.now(UTC)
-            public_payload = dict(data.payload)
+            public_payload: dict[str, Any] = {}
+            stored_payload: dict[str, Any] = {}
             sensitive_commitments: dict[str, str] = {}
+            sensitive_rows: list[AuditSensitiveField] = []
+
+            for key, value in data.payload.items():
+                if key in sensitive_keys:
+                    salt_hex = os.urandom(32).hex()
+                    commitment = HashChainService.compute_sha256(
+                        canonicalize_bytes(
+                            {"salt": salt_hex, "field_path": key, "value": value}
+                        )
+                    )
+                    secret_blob = canonicalize_bytes({"salt": salt_hex, "value": value})
+                    ciphertext, nonce = encrypt_aes_gcm(
+                        secret_blob, self._settings.field_encryption_key
+                    )
+                    sensitive_commitments[key] = commitment
+                    stored_payload[key] = {
+                        "__sensitive": True,
+                        "redacted": False,
+                        "commitment": commitment,
+                    }
+                    sensitive_rows.append(
+                        AuditSensitiveField(
+                            id=str(uuid4()),
+                            event_id=event_id,
+                            field_path=key,
+                            commitment=commitment,
+                            encrypted_blob=ciphertext,
+                            nonce=nonce,
+                            key_id="aes-256-gcm-v1",
+                            is_redacted=False,
+                        )
+                    )
+                else:
+                    public_payload[key] = value
+                    stored_payload[key] = value
 
             envelope = HashChainService.build_envelope(
                 sequence_number=next_sequence,
@@ -56,7 +102,7 @@ class AuditService:
                 actor_id=data.actor_id,
                 resource_type=data.resource_type,
                 resource_id=data.resource_id,
-                payload=public_payload,
+                payload=stored_payload,
                 integrity_envelope=envelope.integrity_envelope,
                 previous_hash=previous_hash,
                 record_hash=envelope.record_hash,
@@ -65,7 +111,7 @@ class AuditService:
                 is_redacted=False,
                 created_at=recorded_at,
             )
-            return PreparedAuditAppend(event=event, sensitive_fields=[])
+            return PreparedAuditAppend(event=event, sensitive_fields=sensitive_rows)
 
         created = await self._repository.append_with_chain_lock(_build_record)
         logger.info(
@@ -77,7 +123,13 @@ class AuditService:
                 "actor_id": created.actor_id,
             },
         )
-        return _to_response(created, is_archived=False)
+        sf_map = await self._repository.get_sensitive_fields_for_events([created.event_id])
+        return _hydrate_response(
+            created,
+            is_archived=False,
+            sensitive_rows=sf_map.get(created.event_id, []),
+            encryption_key=self._settings.field_encryption_key,
+        )
 
     async def get_event(self, event_id: str) -> AuditEventResponse:
         """Fetch a single audit event by event_id."""
@@ -85,19 +137,37 @@ class AuditService:
         if found is None:
             raise NotFoundError(f"Audit event '{event_id}' not found")
         row, is_archived = found
-        return _to_response(row, is_archived=is_archived)
+        sf_map = await self._repository.get_sensitive_fields_for_events([row.event_id])
+        return _hydrate_response(
+            row,
+            is_archived=is_archived,
+            sensitive_rows=sf_map.get(row.event_id, []),
+            encryption_key=self._settings.field_encryption_key,
+        )
 
     async def query_events(
         self,
         filters: AuditEventFilter,
         page: CursorPageParams,
+        *,
+        include_archived: bool = False,
     ) -> AuditEventListResponse:
         """Query audit events with filtering and cursor pagination."""
-        rows, total_count, next_cursor, has_more = await self._repository.query_events(
-            filters, page
+        rows_with_flags, total_count, next_cursor, has_more = await self._repository.query_events(
+            filters, page, include_archived=include_archived
         )
+        event_ids = [row.event_id for row, _ in rows_with_flags]
+        sf_map = await self._repository.get_sensitive_fields_for_events(event_ids)
         return AuditEventListResponse(
-            items=[_to_response(row, is_archived=False) for row in rows],
+            items=[
+                _hydrate_response(
+                    row,
+                    is_archived=is_archived,
+                    sensitive_rows=sf_map.get(row.event_id, []),
+                    encryption_key=self._settings.field_encryption_key,
+                )
+                for row, is_archived in rows_with_flags
+            ],
             pagination=PaginationMeta(
                 limit=page.limit,
                 order=page.order,
@@ -108,9 +178,56 @@ class AuditService:
         )
 
 
-def _to_response(
-    row: AuditEvent | AuditEventArchive, *, is_archived: bool
+def _resolve_sensitive_keys(
+    payload: dict[str, Any],
+    explicit_fields: list[str],
+    configured_defaults: list[str],
+) -> set[str]:
+    selected: set[str] = set()
+    for raw_path in explicit_fields:
+        normalized = raw_path.removeprefix("payload.").strip()
+        if not normalized:
+            continue
+        if normalized not in payload:
+            raise ValidationFailureError(
+                f"Sensitive field '{raw_path}' does not exist at top level of payload"
+            )
+        selected.add(normalized)
+
+    for default_key in configured_defaults:
+        if default_key in payload:
+            selected.add(default_key)
+
+    return selected
+
+
+def _hydrate_response(
+    row: AuditEvent | AuditEventArchive,
+    *,
+    is_archived: bool,
+    sensitive_rows: list[AuditSensitiveField],
+    encryption_key: str,
 ) -> AuditEventResponse:
+    hydrated_payload = dict(row.payload)
+    sf_by_path = {sf.field_path: sf for sf in sensitive_rows}
+    for path, sf in sf_by_path.items():
+        if sf.is_redacted or sf.encrypted_blob is None or sf.nonce is None:
+            hydrated_payload[path] = {
+                "__sensitive": True,
+                "redacted": True,
+                "value": "[REDACTED]",
+                "commitment": sf.commitment,
+            }
+        else:
+            raw_json = decrypt_aes_gcm(sf.encrypted_blob, sf.nonce, encryption_key)
+            secret_data = json.loads(raw_json.decode("utf-8"))
+            hydrated_payload[path] = {
+                "__sensitive": True,
+                "redacted": False,
+                "value": secret_data["value"],
+                "commitment": sf.commitment,
+            }
+
     return AuditEventResponse(
         id=row.id,
         event_id=row.event_id,
@@ -119,7 +236,7 @@ def _to_response(
         actor_id=row.actor_id,
         resource_type=row.resource_type,
         resource_id=row.resource_id,
-        payload=dict(row.payload),
+        payload=hydrated_payload,
         previous_hash=row.previous_hash,
         record_hash=row.record_hash,
         occurred_at=row.occurred_at,

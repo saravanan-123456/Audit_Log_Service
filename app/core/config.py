@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     rate_limit_requests_per_minute: int = 120
 
     retention_days: int = 90
-    default_sensitive_fields: str = "accountNumber,ssn,taxId,email,ipAddress"
+    default_sensitive_fields: str = "accountNumber,ssn,taxId,email"
 
     jwt_secret_key: str = ""
     jwt_algorithm: str = "HS256"

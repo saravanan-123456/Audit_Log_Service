@@ -7,7 +7,8 @@ from fastapi import APIRouter, Depends, Query, status
 from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import get_db_session, require_roles
+from app.api.dependencies import get_app_settings, get_db_session, require_roles
+from app.core.config import Settings
 from app.core.exceptions import ValidationFailureError
 from app.core.security import AuthenticatedUser, Role
 from app.repositories.audit_repository import AuditRepository
@@ -27,8 +28,9 @@ router = APIRouter(prefix="/audit", tags=["Audit Events"])
 
 def _get_audit_service(
     db: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
 ) -> AuditService:
-    return AuditService(AuditRepository(db))
+    return AuditService(AuditRepository(db), settings)
 
 
 def _get_verification_service(
@@ -72,11 +74,12 @@ async def list_audit_events(
     event_type: Annotated[str | None, Query(alias="eventType", max_length=100)] = None,
     from_ts: Annotated[datetime | None, Query(alias="from")] = None,
     to_ts: Annotated[datetime | None, Query(alias="to")] = None,
+    include_archived: Annotated[bool, Query(alias="includeArchived")] = False,
     cursor: Annotated[int | None, Query(ge=0)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     order: Annotated[Literal["asc", "desc"], Query()] = "desc",
 ) -> AuditEventListResponse:
-    """Query active audit events ordered deterministically by sequence_number."""
+    """Query audit events ordered deterministically by sequence_number."""
     try:
         filters = AuditEventFilter(
             actor_id=actor_id,
@@ -93,7 +96,7 @@ async def list_audit_events(
         ) from exc
 
     page = CursorPageParams(cursor=cursor, limit=limit, order=order)
-    return await service.query_events(filters, page)
+    return await service.query_events(filters, page, include_archived=include_archived)
 
 
 @router.get(

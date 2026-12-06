@@ -185,15 +185,27 @@ def _payload_matches_envelope(
     public_payload: dict[str, Any],
     sensitive_commitments: dict[str, str],
 ) -> bool:
-    """Ensure DB payload matches public_payload for all unredacted/non-committed fields."""
+    """Ensure DB payload matches public_payload and sensitive commitment markers."""
     if not sensitive_commitments:
         return values_equivalent(db_payload, public_payload)
 
-    # For records containing sensitive commitments, verify every public key matches
-    # and committed paths have not been altered into unexpected cleartext.
+    expected_keys = set(public_payload.keys()) | set(sensitive_commitments.keys())
+    if set(db_payload.keys()) != expected_keys:
+        return False
+
     for key, expected_val in public_payload.items():
-        if key not in db_payload:
-            return False
         if not values_equivalent(db_payload[key], expected_val):
             return False
+
+    for field_path, expected_commitment in sensitive_commitments.items():
+        marker = db_payload.get(field_path)
+        if not isinstance(marker, dict):
+            return False
+        if marker.get("__sensitive") is not True:
+            return False
+        if marker.get("commitment") != expected_commitment:
+            return False
+        if not isinstance(marker.get("redacted"), bool):
+            return False
+
     return True

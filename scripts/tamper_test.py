@@ -19,7 +19,7 @@ async def main() -> None:
 
     try:
         async with db_manager.session_factory() as session:
-            audit_service = AuditService(AuditRepository(session))
+            audit_service = AuditService(AuditRepository(session), settings)
             verify_service = VerificationService(AuditRepository(session))
 
             e1 = await audit_service.create_event(

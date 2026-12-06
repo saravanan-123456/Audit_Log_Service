@@ -9,7 +9,14 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.v1 import audit_routes, auth_routes, export_routes, health_routes, retention_routes
+from app.api.v1 import (
+    audit_routes,
+    auth_routes,
+    compliance_routes,
+    export_routes,
+    health_routes,
+    retention_routes,
+)
 from app.core.config import Settings, get_settings
 from app.core.database import DatabaseManager
 from app.core.exceptions import register_exception_handlers
@@ -139,6 +146,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(audit_routes.router, prefix="/api/v1")
     app.include_router(retention_routes.router, prefix="/api/v1")
     app.include_router(export_routes.router, prefix="/api/v1")
+    app.include_router(compliance_routes.router, prefix="/api/v1")
 
     return app
 

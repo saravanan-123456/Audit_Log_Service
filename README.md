@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Tamper-Evident Audit Log Service
 
 An enterprise-grade, full-stack prototype of an append-only, cryptographically tamper-evident **Audit Log Service** built with **Python 3.12, FastAPI, SQLAlchemy 2.0, PostgreSQL 16**, and a **React + TypeScript + Tailwind CSS** operational dashboard.
@@ -155,3 +156,7 @@ npm run build
 - **AI Engineering Workflow & Usage Log:** [AI_ENGINEERING_WORKFLOW.md](file:///c:/Vimal/Naruto%20Shippuden/movies/audit-log-service/AI_ENGINEERING_WORKFLOW.md), [AI_USAGE_LOG.md](file:///c:/Vimal/Naruto%20Shippuden/movies/audit-log-service/AI_USAGE_LOG.md)
 - **Final Engineering Summary:** [FINAL_ENGINEERING_SUMMARY.md](file:///c:/Vimal/Naruto%20Shippuden/movies/audit-log-service/docs/FINAL_ENGINEERING_SUMMARY.md)
 - **Live Defense Guide:** [INTERVIEW_PREPARATION.md](file:///c:/Vimal/Naruto%20Shippuden/movies/audit-log-service/docs/INTERVIEW_PREPARATION.md)
+=======
+# Audit_Log_Service
+The Audit Log Service is a tamper-evident event recording system designed to maintain a reliable, append-only history of important application activities.
+>>>>>>> c890ed4f30a9e71b53db112939fed97c87121c21
